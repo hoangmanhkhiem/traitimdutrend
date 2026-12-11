@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>Dành riêng cho em ♥</title>
+<title>♥</title>
 <style>
   html, body { margin: 0; height: 100%; background: #030308; overflow: hidden; touch-action: none; }
   canvas { display: block; width: 100%; height: 100%; cursor: grab; }
@@ -55,6 +55,12 @@ const WISHES = [
   'Chúc em luôn bình an, gặp nhiều điều tử tế',
   'Mong em luôn xinh đẹp và rạng rỡ theo cách riêng',
   'Hy vọng mọi điều em mong muốn đều sẽ thành hiện thực',
+  'Mong những ngày mệt mỏi của em luôn có người dịu dàng bên cạnh',
+  'Chúc em đi đến đâu cũng gặp may mắn, làm gì cũng thuận lợi',
+  'Mong em luôn được yêu thương, trân trọng và nâng niu',
+  'Ước gì mọi muộn phiền đều bé lại, còn niềm vui thì lớn thêm mỗi ngày',
+  'Mong em có thật nhiều chuyến đi đẹp, những trải nghiệm đáng nhớ',
+  'Chúc cô gái nhỏ luôn đủ mạnh mẽ để theo đuổi điều mình thích',
 ];
 const VIEW_SCALE  = 0.7;   // kích thước trái tim so với màn hình
 const BEAT_PERIOD = 0.65;  // giây cho một nhịp đập (nhỏ hơn = đập nhanh hơn)
@@ -484,7 +490,7 @@ function frame(now) {
   const show = hover || (picked && performance.now() < picked.until ? picked.w : null);
   if (show) {                                 // thẻ chữ hiện lời ước
     ctx.globalCompositeOperation = 'source-over';
-    ctx.font = 'italic 600 13px Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const tw2 = ctx.measureText(show.t).width + 20, bx = Math.max(tw2 / 2 + 4, Math.min(CW - tw2 / 2 - 4, show._x)), by = show._y - 22;
     ctx.fillStyle = 'rgba(25,5,25,.82)'; ctx.fillRect(bx - tw2 / 2, by - 11, tw2, 22);
     ctx.strokeStyle = 'rgba(255,200,150,.6)'; ctx.lineWidth = .8; ctx.strokeRect(bx - tw2 / 2, by - 11, tw2, 22);
