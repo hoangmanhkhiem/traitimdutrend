@@ -1,464 +1,547 @@
-<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN">
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>♥</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #030308; overflow: hidden; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #cap {
+    position: fixed; left: 0; right: 0; bottom: 18px; text-align: center;
+    font: 13px/1.4 "Segoe UI", system-ui, sans-serif; color: rgba(255,150,185,.55);
+    letter-spacing: .08em; pointer-events: none; transition: opacity 1.5s;
+  }
+  #spin, #draw {
+    position: fixed; right: 16px; bottom: 16px; padding: 9px 16px; cursor: pointer;
+    font: 13px "Segoe UI", system-ui, sans-serif; letter-spacing: .05em; color: #ffb3cd;
+    background: rgba(255,80,130,.12); border: 1px solid rgba(255,120,165,.45); border-radius: 999px;
+    backdrop-filter: blur(6px); transition: background .2s, color .2s;
+  }
+  #spin:hover, #draw:hover { background: rgba(255,80,130,.28); }
+  #spin.on, #draw.on { background: rgba(255,90,140,.85); color: #fff; }
+  #draw { right: auto; left: 16px; }
+  #bpm {
+    position: fixed; top: 16px; left: 0; right: 0; text-align: center; pointer-events: none;
+    font: 600 15px "Segoe UI", system-ui, sans-serif; letter-spacing: .12em; color: rgba(255,130,175,.85);
+    text-shadow: 0 0 12px rgba(255,60,120,.7);
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="draw" type="button">✍ Viết lên trái tim</button>
+<button id="spin" type="button">⟳ Tự xoay: Tắt</button>
+<div id="bpm">♥ 92 bpm</div>
+<div id="cap">kéo để xoay · giữ ngón tay để tim đập dồn · nghiêng máy để hạt trôi · chạm vào ngôi sao để đọc lời ước ♥</div>
+<script>
+/* =====================================================================
+   TRÁI TIM 3D DUY NHẤT — chỉnh phần CẤU HÌNH bên dưới thành của riêng hai người
+   Có thể đổi nhanh qua đường dẫn:  index.html?name=Linh&date=2024-02-14
+   ===================================================================== */
+const params = new URLSearchParams(location.search);
+const NAME       = params.get('name') || 'Trâm Anh';          // tên / cách gọi người ấy
+const START_DATE = params.get('date') || '2024-02-14';  // ngày hai người yêu nhau (YYYY-MM-DD)
+// Những câu sẽ hiện ra từ chính các hạt của trái tim (xuống dòng bằng \n)
+const MESSAGES = () => [
+  NAME + ' cute phô mai que',
+];
+// Lời ước: mỗi câu là một ngôi sao quay quanh trái tim (chạm / rê chuột vào sao để đọc).
+// Thêm, bớt hoặc sửa câu ở đây — vị trí các ngôi sao tự động được rải đều.
+const WISHES = [
+  'Nhả vía học hành giỏi, thi đâu đậu đó',
+  'Mong ngày nào em cũng có lý do để mỉm cười',
+  'Chúc em luôn bình an, gặp nhiều điều tử tế',
+  'Mong em luôn xinh đẹp và rạng rỡ theo cách riêng',
+  'Hy vọng mọi điều em mong muốn đều sẽ thành hiện thực',
+  'Mong những ngày mệt mỏi của em luôn có người dịu dàng bên cạnh',
+  'Chúc em đi đến đâu cũng gặp may mắn, làm gì cũng thuận lợi',
+  'Mong em luôn được yêu thương, trân trọng và nâng niu',
+  'Ước gì mọi muộn phiền đều bé lại, còn niềm vui thì lớn thêm mỗi ngày',
+  'Mong em có thật nhiều chuyến đi đẹp, những trải nghiệm đáng nhớ',
+  'Chúc cô gái nhỏ luôn đủ mạnh mẽ để theo đuổi điều mình thích',
+];
+const VIEW_SCALE  = 0.7;   // kích thước trái tim so với màn hình
+const BEAT_PERIOD = 0.65;  // giây cho một nhịp đập (nhỏ hơn = đập nhanh hơn)
+const IDLE_RESUME = 1500;  // ms sau thao tác cuối thì đồng hồ chuyển cảnh chạy lại
+const HEART_HOLD  = 6500;  // ms trái tim giữ nguyên hình
+const TEXT_HOLD   = 2300;  // ms mỗi câu chữ hiện lên
+const THICK       = 150;   // độ dày (phồng) của trái tim 3D
+const SPIN        = 0.006; // tốc độ tự xoay
 
-<html>
-  <head>
-    <title>I love y</title>
+function daysTogether() {
+  const d = new Date(START_DATE + 'T00:00:00');
+  return Math.max(0, Math.floor((Date.now() - d) / 864e5));
+}
 
-    <meta name="Generator" content="EditPlus" />
+// ---------- hình trái tim (tròn, rãnh giữa mềm) ----------
+const CW = 640, CH = 480, CX = CW / 2, CY = CH / 2 + 8;
+const ENLARGE = 11.5, CLEFT = 4, ROUND = 0.5;
+const COLORS = ['#ffa0bd', '#f0577f', '#b02f5c'];
+const FOCAL = 600;                      // độ sâu phối cảnh
 
-    <meta name="Author" content="" />
+const rand = (a, b) => a + Math.random() * (b - a);
+const choice = a => a[Math.floor(Math.random() * a.length)];
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 
-    <meta name="Keywords" content="" />
+function heartFn(t, k = ENLARGE) {
+  let x = 16 * Math.pow(Math.sin(t), 3);
+  const y = -(14.2 * Math.cos(t) - 5.2 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+  x += CLEFT * Math.sin(t) * Math.exp(-10 * (1 - Math.cos(t)));
+  const s = (1 - Math.cos(t)) / 2, p = 1 - (1 - ROUND) * s;
+  x = 16 * Math.sign(x) * Math.pow(Math.abs(x) / 16, p);
+  return [x * k + CX, y * k + CY];
+}
+function shrink(x, y, ratio) {
+  const f = -1 / Math.pow((x - CX) ** 2 + (y - CY) ** 2, 0.6);
+  return [x - ratio * f * (x - CX), y - ratio * f * (y - CY)];
+}
+// độ cao của "mặt gối" theo độ sâu vào tâm k (k=1 sát viền -> z=0; k=0 giữa -> z lớn nhất)
+const pillow = k => THICK * Math.sqrt(Math.max(0, 1 - k * k));
 
-    <meta name="Description" content="" />
+// ---------- tạo hạt 3D ----------
+const homes = [[], [], []];                 // theo từng màu: [x, y, z]
+const edge = [];
+const RIM_SPREAD = 26;   // viền được "rải" dày ra theo chiều sâu để nhìn nghiêng không bị dồn thành một đường
+for (let i = 0; i < 2600; i++) edge.push(heartFn(rand(0, 2 * Math.PI)));
+for (const [x, y] of edge) homes[Math.random() < .7 ? 0 : 1].push([x, y, gauss() * RIM_SPREAD]);
+for (const [px, py] of edge) for (let i = 0; i < 2; i++) {          // dải dày sát viền
+  const rx = -.045 * Math.log(1 - Math.random()), ry = -.045 * Math.log(1 - Math.random());
+  const k = Math.max(0, 1 - (rx + ry) / 2);
+  const side = Math.random() < .5 ? 1 : -1;
+  homes[Math.random() < .45 ? 0 : 1].push([px - rx * (px - CX), py - ry * (py - CY), side * pillow(k) * rand(.9, 1) + gauss() * RIM_SPREAD * .6]);
+}
+for (let i = 0; i < 11000; i++) {                                    // hạt lấp bên trong
+  const [px, py] = choice(edge);
+  const rx = -.2 * Math.log(1 - Math.random()), ry = -.2 * Math.log(1 - Math.random());
+  const x = px - rx * (px - CX), y = py - ry * (py - CY);
+  const k = Math.max(0, 1 - (rx + ry) / 2);
+  const d = Math.hypot(x - CX, y - CY) / (16 * ENLARGE), r = Math.random();
+  const side = Math.random() < .5 ? 1 : -1;
+  const z = (Math.random() < .85 ? side * pillow(k) * rand(.9, 1) : rand(-1, 1) * pillow(k)) + gauss() * RIM_SPREAD * .5 * k;
+  homes[r < .25 - d * .2 ? 0 : (r < .7 - d * .3 ? 1 : 2)].push([x, y, z]);
+}
+for (let i = 0; i < 1500; i++) {                                     // vầng sáng mỏng
+  let [x, y] = heartFn(rand(0, 2 * Math.PI), 12.6);
+  [x, y] = shrink(x, y, 5);
+  homes[Math.random() < .5 ? 0 : 1].push([x + rand(-6, 6), y + rand(-6, 6), rand(-14, 14)]);
+}
 
-    <style>
-      html,
-      body {
-        overflow: hidden;
+const N = homes[0].length + homes[1].length + homes[2].length;
+const f32 = () => new Float32Array(N);
+const HX = f32(), HY = f32(), HZ = f32(), X = f32(), Y = f32(), Z = f32();
+const VX = f32(), VY = f32(), VZ = f32(), TX = f32(), TY = f32(), TZ = f32();
+const K = f32(), PH = f32(), PX = f32(), PY = f32(), PQ = f32();
+const LV = new Uint8Array(N);
+const LEVELS = 5, LEVEL_ALPHA = [1, .8, .55, .32, .14];   // càng xa càng mờ -> tạo cảm giác khối
+const range = [];
+{
+  let i = 0;
+  for (let c = 0; c < 3; c++) {
+    const s = i;
+    for (const [x, y, z] of homes[c]) {
+      HX[i] = x; HY[i] = y; HZ[i] = z;
+      // lúc mở màn: hạt bay vào từ khắp không gian rồi tụ lại thành trái tim
+      const a = rand(0, 6.283), b = rand(-1, 1), r = rand(300, 700);
+      X[i] = CX + Math.cos(a) * r; Y[i] = CY + Math.sin(a) * r; Z[i] = b * 400;
+      K[i] = rand(.018, .06); PH[i] = rand(0, 6.283);
+      i++;
+    }
+    range.push([s, i]);
+  }
+}
 
-        padding: 0;
+// ---------- chấm tròn bay quanh viền (cũng là 3D) ----------
+const embers = [];
+function respawn(e) {
+  const [x, y] = choice(edge);
+  const dx = x - CX, dy = y - CY, d = Math.hypot(dx, dy) || 1;
+  e.x = x; e.y = y; e.z = rand(-18, 18); e.nx = dx / d; e.ny = dy / d;
+  const sp = rand(.08, .45);
+  e.vx = e.nx * sp + rand(-.1, .1); e.vy = e.ny * sp - rand(.05, .3); e.vz = rand(-.25, .25);
+  e.sw = rand(.05, .3); e.f = rand(.8, 2.6); e.ph = rand(0, 6.28);
+  e.r = rand(.7, 2.3); e.h = rand(335, 358); e.l = rand(65, 85);
+  e.life = 1; e.decay = rand(.004, .011);
+}
+for (let i = 0; i < 380; i++) { const e = {}; respawn(e); e.life = Math.random(); embers.push(e); }
 
-        margin: 0;
+// ---------- chữ -> toạ độ hạt ----------
+const off = document.createElement('canvas');
+off.width = CW; off.height = CH;
+const octx = off.getContext('2d', { willReadFrequently: true });
+function sampleText(text) {
+  octx.clearRect(0, 0, CW, CH);
+  const lines = text.split('\n');
+  let size = lines.length > 1 ? 78 : 96;
+  const font = s => `italic 700 ${s}px Georgia, "Times New Roman", serif`;
+  octx.font = font(size);
+  const widest = () => Math.max(...lines.map(l => octx.measureText(l).width));
+  while (widest() > CW - 70 && size > 20) { size -= 2; octx.font = font(size); }
+  octx.fillStyle = '#fff'; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+  const lh = size * 1.18, y0 = CH / 2 - (lines.length - 1) * lh / 2;
+  lines.forEach((l, i) => octx.fillText(l, CW / 2, y0 + i * lh));
+  const d = octx.getImageData(0, 0, CW, CH).data, pts = [];
+  for (let y = 0; y < CH; y += 2) for (let x = 0; x < CW; x += 2)
+    if (d[(y * CW + x) * 4 + 3] > 128) pts.push(x, y);
+  return pts;
+}
 
-        background: rgb(234, 167, 216);
+// ---------- canvas, camera, con trỏ ----------
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, DPR, S, OX, OY;
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  W = canvas.width = innerWidth * DPR; H = canvas.height = innerHeight * DPR;
+  S = Math.min(W / CW, H / CH) * VIEW_SCALE; OX = (W - CW * S) / 2; OY = (H - CH * S) / 2;
+}
+addEventListener('resize', resize); resize();
+
+let autoSpin = false;                                   // mặc định tắt: người xem tự xoay bằng tay
+const spinBtn = document.getElementById('spin');
+spinBtn.addEventListener('click', () => {
+  autoSpin = !autoSpin;
+  spinBtn.classList.toggle('on', autoSpin);
+  spinBtn.textContent = '⟳ Tự xoay: ' + (autoSpin ? 'Bật' : 'Tắt');
+});
+let yaw = 0.5, pitch = -0.12, drag = false, lx = 0, ly = 0, moved = 0;
+const ptr = { x: -999, y: -999, on: false, sx: 0, sy: 0 };
+let lastAction = -1e9;                       // lần thao tác gần nhất (ms)
+function setPtr(e) {
+  lastAction = performance.now();
+  ptr.x = (e.clientX * DPR - OX) / S; ptr.y = (e.clientY * DPR - OY) / S; ptr.on = true;
+  ptr.sx = e.clientX * DPR; ptr.sy = e.clientY * DPR;
+}
+canvas.addEventListener('pointerdown', e => {
+  setPtr(e);
+  if (drawMode) {                                  // chế độ viết: không xoay, chỉ vẽ nét
+    clearTimeout(idleTimer); cur = [[ptr.x, ptr.y]]; strokes.push(cur);
+    canvas.setPointerCapture(e.pointerId); return;
+  }
+  drag = true; moved = 0; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId);
+  pressT = performance.now();
+  // iOS cần người dùng cho phép cảm biến nghiêng
+  if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') DeviceOrientationEvent.requestPermission().catch(() => {});
+});
+canvas.addEventListener('pointermove', e => {
+  setPtr(e);
+  if (drawMode) {
+    if (cur) { const l = cur[cur.length - 1]; if (Math.hypot(ptr.x - l[0], ptr.y - l[1]) > 1.2) cur.push([ptr.x, ptr.y]); }
+    return;
+  }
+  if (drag) {
+    const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
+    yaw += dx * .008; pitch = Math.max(-1.1, Math.min(1.1, pitch + dy * .006));
+  } else if (Math.random() < .5) {
+    dust.push({ x: ptr.sx, y: ptr.sy, vx: rand(-.4, .4) * DPR, vy: rand(-1.2, -.2) * DPR, a: 1, s: rand(1, 2.6) * DPR });
+  }
+});
+canvas.addEventListener('pointerup', e => {
+  if (drawMode) { cur = null; idleTimer = setTimeout(commitSignature, 1400); return; }   // nhấc tay 1.4s = xong
+  drag = false;
+  if (moved < 6 && performance.now() - pressT < 300) { shock(e); pickWish(); }   // chạm nhanh = sóng; giữ lâu = tim đập dồn
+  if (e.pointerType !== 'mouse') ptr.on = false;
+});
+addEventListener('pointerleave', () => { ptr.on = false; });
+
+// vector từ khung hình camera (a, b, 0) về toạ độ thế giới (để đẩy hạt đúng hướng khi đã xoay)
+function worldDir(a, b, cyw, syw, cp, sp) {
+  return [a * cyw + b * sp * syw, b * cp, a * syw - b * sp * cyw];
+}
+function shock(e) {
+  setPtr(e);
+  const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  for (let i = 0; i < N; i++) {
+    const dx = PX[i] - ptr.x, dy = PY[i] - ptr.y, d = Math.hypot(dx, dy) + .01;
+    if (d < 170) {
+      const f = (1 - d / 170) * 9, w = worldDir(dx / d, dy / d, cyw, syw, cp, sp);
+      VX[i] += w[0] * f; VY[i] += w[1] * f; VZ[i] += w[2] * f + rand(-1, 1) * f * .3;
+    }
+  }
+  for (let i = 0; i < 14; i++) floaters.push(newFloater(ptr.sx, ptr.sy));
+  ring.push({ x: ptr.sx, y: ptr.sy, r: 0, a: .8 });
+}
+
+// ---------- phản ứng: giữ tay -> tim đập nhanh; nghiêng máy -> hạt trôi như chất lỏng ----------
+let holdLevel = 0, bp = 0, pressT = 0, lastBpm = 0, kick = 0;
+let tiltX = 0, tiltY = 0, tgx = 0, tgy = 0, hasSensor = false;
+const bpmEl = document.getElementById('bpm');
+addEventListener('deviceorientation', e => {
+  if (e.gamma == null || e.beta == null) return;
+  hasSensor = true;
+  tgx = Math.max(-1, Math.min(1, e.gamma / 35));
+  tgy = Math.max(-1, Math.min(1, (e.beta - 45) / 35));
+});
+
+// ---------- lời ước: mỗi câu trong WISHES là một ngôi sao quay quanh trái tim ----------
+const stars3d = WISHES.map((t, i) => ({
+  t, a: i * 2.39996,                              // góc vàng: rải đều quanh tim
+  r: 235 + (i * 47) % 110,                        // khoảng cách tới tim
+  y: Math.sin(i * 2.1) * 175,                     // độ cao
+  p: i * 1.7, _x: null, _y: null
+}));
+let picked = null;
+function pickWish() {                             // chạm gần một ngôi sao -> hiện lời ước 4 giây
+  let best = null, bd = 26;
+  for (const w of stars3d) if (w._x != null) { const d = Math.hypot(w._x - ptr.x, w._y - ptr.y); if (d < bd) { bd = d; best = w; } }
+  picked = best ? { w: best, until: performance.now() + 4000 } : null;
+  if (best) kick = 1;                             // tim giật một nhịp khi đọc lời ước
+}
+
+// ---------- hiệu ứng nền ----------
+const stars = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), s: rand(.4, 1.6), p: rand(0, 6.28), f: rand(.4, 1.6) }));
+const floaters = [], dust = [], ring = [];
+function newFloater(x, y) {
+  return { x, y, vx: rand(-.8, .8) * DPR, vy: rand(-2.2, -.7) * DPR, s: rand(10, 26) * DPR, a: 1, ph: rand(0, 6.28) };
+}
+let nextFloat = 0;
+
+// ---------- chuỗi cảnh: tim -> chữ -> tim -> chữ ... ----------
+let phase = 'heart', phaseStart = 0, msgIdx = 0, holdMs = TEXT_HOLD;
+
+// ---------- viết tay lên trái tim ----------
+let drawMode = false, strokes = [], cur = null, idleTimer = 0;
+const drawBtn = document.getElementById('draw'), capEl = document.getElementById('cap');
+const CAP_DEFAULT = capEl.textContent;
+function setDraw(on) {
+  drawMode = on;
+  drawBtn.classList.toggle('on', on);
+  drawBtn.textContent = on ? '✍ Đang viết… (bấm để huỷ)' : '✍ Viết lên trái tim';
+  canvas.style.cursor = on ? 'crosshair' : '';
+  capEl.textContent = on ? 'dùng ngón tay / chuột viết hoặc vẽ gì đó lên trái tim, rồi nhấc tay ♥' : CAP_DEFAULT;
+  capEl.style.opacity = on ? 1 : 0;
+  if (!on) { strokes = []; cur = null; clearTimeout(idleTimer); }
+}
+drawBtn.addEventListener('click', () => {
+  if (!drawMode && phase === 'text') startPhase('heart', performance.now());
+  setDraw(!drawMode);
+});
+// nét vẽ -> dãy điểm dày đặc; các hạt của trái tim sẽ bay đến xếp đúng theo nét đó
+function commitSignature() {
+  const pts = [];
+  for (const s of strokes) {
+    for (let i = 0; i < s.length; i++) {
+      pts.push(s[i][0], s[i][1]);
+      if (i) {
+        const a = s[i - 1], b = s[i], n = Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.2);
+        for (let k = 1; k < n; k++) pts.push(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n);
       }
+    }
+  }
+  if (pts.length < 20) { strokes = []; return; }
+  setDraw(false);
+  startPhase('text', performance.now(), pts);
+}
+function startPhase(name, now, custom) {
+  holdMs = custom ? 7000 : TEXT_HOLD;
+  phase = name; phaseStart = now;
+  if (name === 'text') {
+    let pts, jit = .8;
+    if (custom) { pts = custom; jit = 1.6; }           // nét chữ do người dùng tự viết
+    else { const msgs = MESSAGES(); pts = sampleText(msgs[msgIdx % msgs.length]); msgIdx++; }
+    const m = pts.length / 2;
+    for (let i = 0; i < N; i++) {
+      const j = Math.floor(Math.random() * m);
+      TX[i] = pts[j * 2] + rand(-jit, jit); TY[i] = pts[j * 2 + 1] + rand(-jit, jit); TZ[i] = rand(-6, 6);
+    }
+  }
+}
 
-      canvas {
-        position: absolute;
+// ---------- vòng lặp ----------
+let last = 0;
+function frame(now) {
+  if (!phaseStart) startPhase('heart', now);
+  const elapsed = Math.min(100, now - last);
+  const dt = Math.min(2, (now - last) / 16.67 || 1); last = now;
+  // đang có thao tác (chạm, kéo, rê chuột, viết...) thì đồng hồ chuyển cảnh tạm dừng
+  if (drag || drawMode || now - lastAction < IDLE_RESUME) phaseStart += elapsed;
+  if (now - phaseStart > (phase === 'heart' ? HEART_HOLD : holdMs)) startPhase(phase === 'heart' ? 'text' : 'heart', now);
+  const t = now / 1000;
+  // giữ yên ngón tay > 0.25s thì "nhịp tim" tăng dần (tối đa ~2.4 lần), thả ra thì dịu lại
+  const holding = drag && moved < 8 && now - pressT > 250;
+  holdLevel = Math.max(0, Math.min(1, holdLevel + (holding ? .35 : -.7) * dt / 60));
+  bp += dt / 60 / (BEAT_PERIOD / (1 + holdLevel * 1.4));
+  const c = bp % 1;
+  const bpm = Math.round(60 * (1 + holdLevel * 1.4) / BEAT_PERIOD);
+  if (bpm !== lastBpm) { lastBpm = bpm; bpmEl.textContent = '♥ ' + bpm + ' bpm'; }
+  // độ nghiêng: cảm biến (điện thoại) hoặc vị trí chuột (máy tính)
+  if (!hasSensor) {
+    tgx = ptr.on ? Math.max(-1, Math.min(1, (ptr.x - CX) / CW * 1.6)) : 0;
+    tgy = ptr.on ? Math.max(-1, Math.min(1, (ptr.y - CY) / CH * 1.6)) : 0;
+  }
+  tiltX += (tgx - tiltX) * .08 * dt; tiltY += (tgy - tiltY) * .08 * dt;
+  const beat = Math.exp(-(((c - .10) / .06) ** 2)) + .7 * Math.exp(-(((c - .30) / .07) ** 2));
+  kick *= Math.pow(.94, dt);
+  const sc = 1 + (.065 + .05 * holdLevel) * beat + .09 * kick;
+  const isHeart = phase === 'heart';
 
-        width: 100%;
+  // camera: tim tự xoay; khi hiện chữ thì từ từ quay mặt về phía người xem để đọc được
+  if (!drag) {
+    if (isHeart && !drawMode) { if (autoSpin) yaw += SPIN * dt; }
+    else {
+      const target = Math.round(yaw / 6.2832) * 6.2832;
+      yaw += (target - yaw) * .05 * dt; pitch += (0 - pitch) * .05 * dt;
+    }
+  }
+  const cyw = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
 
-        height: 100%;
+  // nền
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#030308'; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.min(W, H) * .7);
+  g.addColorStop(0, `rgba(255,40,110,${(.07 + .06 * beat + .14 * kick) * (1 + holdLevel * 2.2)})`); g.addColorStop(1, 'rgba(255,40,110,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (const s of stars) {
+    ctx.fillStyle = `rgba(255,200,220,${.15 + .35 * Math.abs(Math.sin(t * s.f + s.p))})`;
+    ctx.fillRect(s.x * W, s.y * H, s.s * DPR, s.s * DPR);
+  }
+
+  // vật lý hạt (3D) + chiếu lên màn hình
+  const R = 60;
+  const hoverPush = ptr.on && !drag && !drawMode;
+  const gk = isHeart ? 1 : .25, gx = tiltX * gk * (hasSensor ? 1 : .55), gy = tiltY * gk * (hasSensor ? 1 : .55);
+  for (let i = 0; i < N; i++) {
+    let tx, ty, tz;
+    if (isHeart) {
+      tx = CX + (HX[i] - CX) * sc; ty = CY + (HY[i] - CY) * sc; tz = HZ[i] * sc;
+      tx += Math.sin(t * 2 + PH[i]) * .5; ty += Math.cos(t * 2.3 + PH[i]) * .5; tz += Math.sin(t * 1.7 + PH[i]) * .5;
+    } else {
+      tx = TX[i] + Math.sin(t * 3 + PH[i]) * .35; ty = TY[i] + Math.cos(t * 3.4 + PH[i]) * .35; tz = TZ[i];
+    }
+    VX[i] += (tx - X[i]) * K[i] * dt; VY[i] += (ty - Y[i]) * K[i] * dt; VZ[i] += (tz - Z[i]) * K[i] * dt;
+    VX[i] += gx * dt; VY[i] += gy * dt;     // "trọng lực" theo độ nghiêng: hạt nhẹ trôi xa hơn hạt nặng -> như chất lỏng
+    if (hoverPush) {
+      const dx = PX[i] - ptr.x, dy = PY[i] - ptr.y, d2 = dx * dx + dy * dy;
+      if (d2 < R * R) {
+        const d = Math.sqrt(d2) + .01, f = (1 - d / R) ** 2 * 3.2, w = worldDir(dx / d, dy / d, cyw, syw, cp, sp);
+        VX[i] += w[0] * f; VY[i] += w[1] * f; VZ[i] += w[2] * f;
       }
+    }
+    const damp = Math.pow(.86, dt);
+    VX[i] *= damp; VY[i] *= damp; VZ[i] *= damp;
+    X[i] += VX[i] * dt; Y[i] += VY[i] * dt; Z[i] += VZ[i] * dt;
 
-      canvas {
-        z-index: 1;
-        display: block;
-        position: absolute;
-        transform: translate(-50%, -50%);
-        animation: heart 1.5s ease infinite;
+    // quay quanh trục Y rồi nghiêng quanh trục X, sau đó chiếu phối cảnh
+    const dx0 = X[i] - CX, dy0 = Y[i] - CY;
+    const x1 = dx0 * cyw + Z[i] * syw, z1 = -dx0 * syw + Z[i] * cyw;
+    const y2 = dy0 * cp - z1 * sp, z2 = dy0 * sp + z1 * cp;
+    const q = FOCAL / (FOCAL + z2);
+    PX[i] = CX + x1 * q; PY[i] = CY + y2 * q; PQ[i] = q;
+    LV[i] = Math.max(0, Math.min(LEVELS - 1, Math.floor((z2 + THICK) / (2 * THICK) * LEVELS)));   // 0 = gần (sáng) ... xa (mờ)
+  }
+
+  // vẽ hạt: 3 màu x 3 mức độ sâu
+  ctx.setTransform(S, 0, 0, S, OX, OY);
+  ctx.globalCompositeOperation = 'lighter';
+  const sz = 1.15;
+  for (let lv = 0; lv < LEVELS; lv++) {
+    for (let c2 = 0; c2 < 3; c2++) {
+      ctx.fillStyle = COLORS[c2];
+      ctx.globalAlpha = LEVEL_ALPHA[lv] * (!isHeart && c2 === 2 ? .7 : 1);
+      const [a, b] = range[c2];
+      for (let i = a; i < b; i++) if (LV[i] === lv) { const s = sz * PQ[i]; ctx.fillRect(PX[i], PY[i], s, s); }
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // những chấm tròn sáng bay lơ lửng quanh viền trái tim
+  for (const e of embers) {
+    e.life -= e.decay * dt;
+    if (e.life <= 0) respawn(e);
+    const swirl = Math.sin(t * e.f + e.ph);
+    e.x += (e.vx + swirl * e.sw + e.nx * beat * 1.2) * dt;
+    e.y += (e.vy + Math.cos(t * e.f * .8 + e.ph) * e.sw + e.ny * beat * 1.2) * dt;
+    e.z += e.vz * dt;
+    if (isHeart) {
+      const dx0 = e.x - CX, dy0 = e.y - CY;
+      const x1 = dx0 * cyw + e.z * syw, z1 = -dx0 * syw + e.z * cyw;
+      const y2 = dy0 * cp - z1 * sp, z2 = dy0 * sp + z1 * cp;
+      const q = FOCAL / (FOCAL + z2), ex = CX + x1 * q, ey = CY + y2 * q;
+      const al = Math.min(1, e.life) * (.45 + .55 * Math.abs(swirl)) * (z2 > THICK * .6 ? .55 : 1);
+      ctx.fillStyle = `hsla(${e.h},95%,${e.l}%,${al})`;
+      ctx.beginPath(); ctx.arc(ex, ey, e.r * q, 0, 6.283); ctx.fill();
+      ctx.fillStyle = `hsla(${e.h},95%,${e.l}%,${al * .18})`;   // quầng sáng mờ
+      ctx.beginPath(); ctx.arc(ex, ey, e.r * q * 3, 0, 6.283); ctx.fill();
+    }
+  }
+
+  // những ngôi sao lời ước quay quanh trái tim (3D, xoay cùng camera)
+  let hover = null;
+  for (const w of stars3d) {
+    const x0 = Math.cos(w.a + t * .03) * w.r, z0 = Math.sin(w.a + t * .03) * w.r;
+    const x1 = x0 * cyw + z0 * syw, z1 = -x0 * syw + z0 * cyw;
+    const y2 = w.y * cp - z1 * sp, z2 = w.y * sp + z1 * cp;
+    const q = FOCAL / (FOCAL + z2), sx = CX + x1 * q, sy = CY + y2 * q;
+    w._x = sx; w._y = sy;
+    const tw = .6 + .4 * Math.sin(t * 2.2 + w.p), R2 = 6 * q * (1 + .25 * tw);
+    ctx.fillStyle = `rgba(255,225,170,${.10 * tw})`;
+    ctx.beginPath(); ctx.arc(sx, sy, R2 * 3.2, 0, 6.283); ctx.fill();
+    ctx.fillStyle = `rgba(255,240,205,${(.6 + .4 * tw) * (z2 > THICK ? .6 : 1)})`;
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {            // ngôi sao 4 cánh
+      const rr = k % 2 ? R2 * .28 : R2 * 1.7, an = k * Math.PI / 4 - Math.PI / 2;
+      k ? ctx.lineTo(sx + Math.cos(an) * rr, sy + Math.sin(an) * rr) : ctx.moveTo(sx + Math.cos(an) * rr, sy + Math.sin(an) * rr);
+    }
+    ctx.closePath(); ctx.fill();
+    if (ptr.on && !drag && !drawMode && Math.hypot(sx - ptr.x, sy - ptr.y) < 14) hover = w;
+  }
+  const show = hover || (picked && performance.now() < picked.until ? picked.w : null);
+  if (show) {                                 // thẻ chữ hiện lời ước
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw2 = ctx.measureText(show.t).width + 20, bx = Math.max(tw2 / 2 + 4, Math.min(CW - tw2 / 2 - 4, show._x)), by = show._y - 22;
+    ctx.fillStyle = 'rgba(25,5,25,.82)'; ctx.fillRect(bx - tw2 / 2, by - 11, tw2, 22);
+    ctx.strokeStyle = 'rgba(255,200,150,.6)'; ctx.lineWidth = .8; ctx.strokeRect(bx - tw2 / 2, by - 11, tw2, 22);
+    ctx.fillStyle = '#ffe9c8'; ctx.fillText(show.t, bx, by);
+    ctx.globalCompositeOperation = 'lighter';
+  }
+
+  // lớp phủ theo toạ độ màn hình
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (now > nextFloat) {   // những trái tim nhỏ bay lên đều đặn
+    floaters.push(newFloater(rand(.1, .9) * W, H + 20 * DPR));
+    nextFloat = now + 650;
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i];
+    f.x += f.vx + Math.sin(t * 2 + f.ph) * .4 * DPR; f.y += f.vy; f.a -= .0035 * dt;
+    if (f.a <= 0) { floaters.splice(i, 1); continue; }
+    ctx.font = `${f.s}px serif`;
+    ctx.fillStyle = `rgba(255,95,145,${Math.min(f.a, .85)})`;
+    ctx.fillText('♥', f.x, f.y);
+  }
+  for (let i = dust.length - 1; i >= 0; i--) {
+    const d = dust[i]; d.x += d.vx; d.y += d.vy; d.a -= .02;
+    if (d.a <= 0) { dust.splice(i, 1); continue; }
+    ctx.fillStyle = `rgba(255,170,200,${d.a})`; ctx.fillRect(d.x, d.y, d.s, d.s);
+  }
+  for (let i = ring.length - 1; i >= 0; i--) {
+    const r = ring[i]; r.r += 7 * DPR; r.a -= .02;
+    if (r.a <= 0) { ring.splice(i, 1); continue; }
+    ctx.strokeStyle = `rgba(255,120,165,${r.a})`; ctx.lineWidth = 2 * DPR;
+    ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, 6.283); ctx.stroke();
+  }
+  // nét mực phát sáng khi đang viết
+  if (strokes.length) {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const [w, a] of [[10, .16], [3.2, 1]]) {
+      ctx.lineWidth = w * DPR; ctx.strokeStyle = `rgba(255,150,190,${a})`;
+      for (const s of strokes) {
+        if (s.length < 2) continue;
+        ctx.beginPath();
+        s.forEach(([x, y], i) => { const px = x * S + OX, py = y * S + OY; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+        ctx.stroke();
       }
-      @keyframes heart {
-        0% {
-          transform: scale(1);
-        }
-        30% {
-          transform: scale(0.8);
-        }
-        100% {
-          transform: scale(1);
-        }
-      }
-    </style>
-  </head>
-
-  <body>
-    <center>
-      <h1 style="color: rgb(226, 12, 16); margin-top: 100px">Trái tim lày anh gửi tặng iem <3</h1>
-    </center>
-    <canvas id="pinkboard"></canvas>
-    <canvas id="pinkboard">
-      <canvas id="pinkboard"> </canvas>
-    </canvas>
-
-    <script>
-      /*
- 
- * Settings
- 
- */
-
-      var settings = {
-        particles: {
-          length: 5000, // maximum amount of particles
-
-          duration: 2, // particle duration in sec
-
-          velocity: 135, // particle velocity in pixels/sec
-
-          effect: -2.5, // play with this for a nice effect
-
-          size: 10, // particle size in pixels
-        },
-      };
-
-      /*
- 
- * RequestAnimationFrame polyfill by Erik Möller
- 
- */
-
-      (function () {
-        var b = 0;
-        var c = ["ms", "moz", "webkit", "o"];
-        for (var a = 0; a < c.length && !window.requestAnimationFrame; ++a) {
-          window.requestAnimationFrame = window[c[a] + "RequestAnimationFrame"];
-          window.cancelAnimationFrame =
-            window[c[a] + "CancelAnimationFrame"] ||
-            window[c[a] + "CancelRequestAnimationFrame"];
-        }
-        if (!window.requestAnimationFrame) {
-          window.requestAnimationFrame = function (h, e) {
-            var d = new Date().getTime();
-            var f = Math.max(0, 16 - (d - b));
-            var g = window.setTimeout(function () {
-              h(d + f);
-            }, f);
-            b = d + f;
-            return g;
-          };
-        }
-        if (!window.cancelAnimationFrame) {
-          window.cancelAnimationFrame = function (d) {
-            clearTimeout(d);
-          };
-        }
-      })();
-
-      /*
- 
- * Point class
- 
- */
-
-      var Point = (function () {
-        function Point(x, y) {
-          this.x = typeof x !== "undefined" ? x : 0;
-
-          this.y = typeof y !== "undefined" ? y : 0;
-        }
-
-        Point.prototype.clone = function () {
-          return new Point(this.x, this.y);
-        };
-
-        Point.prototype.length = function (length) {
-          if (typeof length == "undefined")
-            return Math.sqrt(this.x * this.x + this.y * this.y);
-
-          this.normalize();
-
-          this.x *= length;
-
-          this.y *= length;
-
-          return this;
-        };
-
-        Point.prototype.normalize = function () {
-          var length = this.length();
-
-          this.x /= length;
-
-          this.y /= length;
-
-          return this;
-        };
-
-        return Point;
-      })();
-
-      /*
- 
- * Particle class
- 
- */
-
-      var Particle = (function () {
-        function Particle() {
-          this.position = new Point();
-
-          this.velocity = new Point();
-
-          this.acceleration = new Point();
-
-          this.age = 0;
-        }
-
-        Particle.prototype.initialize = function (x, y, dx, dy) {
-          this.position.x = x;
-
-          this.position.y = y;
-
-          this.velocity.x = dx;
-
-          this.velocity.y = dy;
-
-          this.acceleration.x = dx * settings.particles.effect;
-
-          this.acceleration.y = dy * settings.particles.effect;
-
-          this.age = 0;
-        };
-
-        Particle.prototype.update = function (deltaTime) {
-          this.position.x += this.velocity.x * deltaTime;
-
-          this.position.y += this.velocity.y * deltaTime;
-
-          this.velocity.x += this.acceleration.x * deltaTime;
-
-          this.velocity.y += this.acceleration.y * deltaTime;
-
-          this.age += deltaTime;
-        };
-
-        Particle.prototype.draw = function (context, image) {
-          function ease(t) {
-            return --t * t * t + 1;
-          }
-
-          var size = image.width * ease(this.age / settings.particles.duration);
-
-          context.globalAlpha = 1 - this.age / settings.particles.duration;
-
-          context.drawImage(
-            image,
-            this.position.x - size / 2,
-            this.position.y - size / 2,
-            size,
-            size
-          );
-        };
-
-        return Particle;
-      })();
-
-      /*
- 
- * ParticlePool class
- 
- */
-
-      var ParticlePool = (function () {
-        var particles,
-          firstActive = 0,
-          firstFree = 0,
-          duration = settings.particles.duration;
-
-        function ParticlePool(length) {
-          // create and populate particle pool
-
-          particles = new Array(length);
-
-          for (var i = 0; i < particles.length; i++)
-            particles[i] = new Particle();
-        }
-
-        ParticlePool.prototype.add = function (x, y, dx, dy) {
-          particles[firstFree].initialize(x, y, dx, dy);
-
-          // handle circular queue
-
-          firstFree++;
-
-          if (firstFree == particles.length) firstFree = 0;
-
-          if (firstActive == firstFree) firstActive++;
-
-          if (firstActive == particles.length) firstActive = 0;
-        };
-
-        ParticlePool.prototype.update = function (deltaTime) {
-          var i;
-
-          // update active particles
-
-          if (firstActive < firstFree) {
-            for (i = firstActive; i < firstFree; i++)
-              particles[i].update(deltaTime);
-          }
-
-          if (firstFree < firstActive) {
-            for (i = firstActive; i < particles.length; i++)
-              particles[i].update(deltaTime);
-
-            for (i = 0; i < firstFree; i++) particles[i].update(deltaTime);
-          }
-
-          // remove inactive particles
-
-          while (
-            particles[firstActive].age >= duration &&
-            firstActive != firstFree
-          ) {
-            firstActive++;
-
-            if (firstActive == particles.length) firstActive = 0;
-          }
-        };
-
-        ParticlePool.prototype.draw = function (context, image) {
-          // draw active particles
-
-          if (firstActive < firstFree) {
-            for (i = firstActive; i < firstFree; i++)
-              particles[i].draw(context, image);
-          }
-
-          if (firstFree < firstActive) {
-            for (i = firstActive; i < particles.length; i++)
-              particles[i].draw(context, image);
-
-            for (i = 0; i < firstFree; i++) particles[i].draw(context, image);
-          }
-        };
-
-        return ParticlePool;
-      })();
-
-      /*
- 
- * Putting it all together
- 
- */
-
-      (function (canvas) {
-        var context = canvas.getContext("2d"),
-          particles = new ParticlePool(settings.particles.length),
-          particleRate =
-            settings.particles.length / settings.particles.duration, // particles/sec
-          time;
-
-        // get point on heart with -PI <= t <= PI
-
-        function pointOnHeart(t) {
-          return new Point(
-            160 * Math.pow(Math.sin(t), 3),
-
-            130 * Math.cos(t) -
-              50 * Math.cos(2 * t) -
-              20 * Math.cos(3 * t) -
-              10 * Math.cos(4 * t) +
-              25
-          );
-        }
-
-        // creating the particle image using a dummy canvas
-
-        var image = (function () {
-          var canvas = document.createElement("canvas"),
-            context = canvas.getContext("2d");
-
-          canvas.width = settings.particles.size;
-
-          canvas.height = settings.particles.size;
-
-          // helper function to create the path
-
-          function to(t) {
-            var point = pointOnHeart(t);
-
-            point.x =
-              settings.particles.size / 2 +
-              (point.x * settings.particles.size) / 350;
-
-            point.y =
-              settings.particles.size / 2 -
-              (point.y * settings.particles.size) / 350;
-
-            return point;
-          }
-
-          // create the path
-
-          context.beginPath();
-
-          var t = -Math.PI;
-
-          var point = to(t);
-
-          context.moveTo(point.x, point.y);
-
-          while (t < Math.PI) {
-            t += 0.01; // baby steps!
-
-            point = to(t);
-
-            context.lineTo(point.x, point.y);
-          }
-
-          context.closePath();
-
-          // create the fill
-
-          context.fillStyle = "#DF0174";
-
-          context.fill();
-
-          // create the image
-
-          var image = new Image();
-
-          image.src = canvas.toDataURL();
-
-          return image;
-        })();
-
-        // render that thing!
-
-        function render() {
-          // next animation frame
-
-          requestAnimationFrame(render);
-
-          // update time
-
-          var newTime = new Date().getTime() / 1000,
-            deltaTime = newTime - (time || newTime);
-
-          time = newTime;
-
-          // clear canvas
-
-          context.clearRect(0, 0, canvas.width, canvas.height);
-
-          // create new particles
-
-          var amount = particleRate * deltaTime;
-
-          for (var i = 0; i < amount; i++) {
-            var pos = pointOnHeart(Math.PI - 2 * Math.PI * Math.random());
-
-            var dir = pos.clone().length(settings.particles.velocity);
-
-            particles.add(
-              canvas.width / 2 + pos.x,
-              canvas.height / 2 - pos.y,
-              dir.x,
-              -dir.y
-            );
-          }
-
-          // update and draw particles
-
-          particles.update(deltaTime);
-
-          particles.draw(context, image);
-        }
-
-        // handle (re-)sizing of the canvas
-
-        function onResize() {
-          canvas.width = canvas.clientWidth;
-
-          canvas.height = canvas.clientHeight;
-        }
-
-        window.onresize = onResize;
-
-        // delay rendering bootstrap
-
-        setTimeout(function () {
-          onResize();
-
-          render();
-        }, 10);
-      })(document.getElementById("pinkboard"));
-    </script>
-    <center>
-      <h1 style="color: rgb(226, 12, 16); margin-top: 700px">Khiêm vẫn chưa có mai đẹt ti ni <3</h1>
-    </center>
-  </body>
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+setTimeout(() => { document.getElementById('cap').style.opacity = 0; }, 14000);
+</script>
+</body>
 </html>
